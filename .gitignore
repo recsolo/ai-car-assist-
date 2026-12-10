@@ -2,3 +2,8 @@
 __pycache__/
 .pytest_cache/
 data/car_ai.db
+
+# dash unit runtime state
+data/maintenance.json
+data/*.bad
+*.tmp

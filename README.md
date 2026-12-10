@@ -250,3 +250,7 @@ Improvements:
 This prototype shows that a local assistant can explain car codes in plain English and talk
 with a driver about them, for free. It is not a complete product and it does not replace a
 mechanic. Treat its answers as a starting point, especially for anything safety-related.
+
+## Dash unit
+A Pi + small screen + ELM327 adapter that shows car health, code meanings and oil-change reminders.
+See [docs/DASH.md](docs/DASH.md).

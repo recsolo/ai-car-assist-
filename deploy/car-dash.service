@@ -1,0 +1,17 @@
+# UNTESTED on real hardware. Copy to /etc/systemd/system/, edit User and paths, then:
+#   sudo systemctl enable --now car-dash
+[Unit]
+Description=Car dash unit
+After=network.target bluetooth.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/ai-car-assist-
+Environment=SDL_VIDEODRIVER=kmsdrm
+Environment=HAS_RTC=0
+ExecStart=/home/pi/ai-car-assist-/venv/bin/python dash.py --port bt:AA:BB:CC:DD:EE:FF
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

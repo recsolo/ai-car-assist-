@@ -1,0 +1,8 @@
+# Extra packages for the dash unit (Pi + screen + ELM327 adapter)
+fastapi
+uvicorn
+httpx
+numpy
+pyserial
+pygame
+gpiozero   # optional: buzzer

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Dash</title>
+<style>
+  :root {
+    --bg: #f3f5f9; --card: #ffffff; --text: #18202c; --muted: #5b6676; --line: #dde2ea; --accent: #1d4ed8;
+    --ok: #178a4a; --warn: #b87900; --bad: #c62f2f; --track: #e6eaf0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141b; --card: #19212c; --text: #e7ecf3; --muted: #9aa6b6; --line: #2c3745; --accent: #6ea0ff;
+            --ok: #4cc27f; --warn: #f0b429; --bad: #f06b6b; --track: #2c3745; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; }
+  h1 { font-size: 1.2rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .headline { font-size: 2rem; font-weight: 700; line-height: 1.15; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .tile .label { font-size: .8rem; color: var(--muted); }
+  .tile .value { font-size: 1.7rem; font-weight: 700; }
+  .tile .unit { font-size: .85rem; color: var(--muted); margin-left: 4px; font-weight: 400; }
+  ul { margin: 6px 0 0; padding-left: 20px; }
+  details { border-top: 1px solid var(--line); padding: 10px 0; }
+  details:first-of-type { border-top: 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  summary .sev { font-size: .8rem; font-weight: 700; margin-left: 8px; text-transform: capitalize; }
+  .bar { height: 14px; border-radius: 7px; background: var(--track); overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; border-radius: 7px; background: var(--ok); }
+  .bar.warn > div { background: var(--warn); } .bar.bad > div { background: var(--bad); }
+  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; }
+  label { display: block; font-size: .85rem; color: var(--muted); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .row > * { flex: 1 1 140px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .banner { background: var(--card); border: 1px solid var(--warn); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>Car dash</h1><span class="pill" id="conn"></span></div>
+  <div id="app"><div class="card muted">Connecting…</div></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, kids = []) {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of [].concat(kids)) if (k != null) n.append(k);
+  return n;
+}
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Request failed");
+  return d;
+}
+const KM = 1.609344;
+const imperial = (v) => v.units === "imperial";
+const dist = (km, v) => km == null ? "--" : Math.round(imperial(v) ? km / KM : km).toLocaleString();
+const temp = (c, v) => c == null ? "--" : Math.round(imperial(v) ? c * 9 / 5 + 32 : c);
+const speed = (k, v) => k == null ? "--" : Math.round(imperial(v) ? k / KM : k);
+const LEVEL = { ok: "ok", warn: "warn", bad: "bad", unknown: "" };
+const SEV = { low: "ok", moderate: "warn", high: "bad", critical: "bad" };
+const CONN = { connected: ["Connected", "ok"], demo: ["Demo data", ""], adapter_only: ["Waiting for the car", "warn"], no_adapter: ["No adapter", "bad"], starting: ["Starting", ""] };
+
+function tile(label, value, unit) {
+  return el("div", { className: "tile" }, [el("div", { className: "label", textContent: label }),
+    el("div", { className: "value" }, [value, el("span", { className: "unit", textContent: unit || "" })])]);
+}
+function listOf(items) { return el("ul", {}, items.map((t) => el("li", { textContent: t }))); }
+
+let editing = false;   // don't redraw while a field is focused
+function render(v) {
+  const [label, lvl] = CONN[v.state] || CONN.starting;
+  $("conn").replaceChildren(el("span", { className: "dot " + lvl }), label);
+  const live = v.live, h = v.health, oil = v.oil, nodes = [];
+  if (v.notice) nodes.push(el("div", { className: "banner", textContent: v.notice }));
+
+  const connected = v.state === "connected" || v.state === "demo";
+  const hcls = connected ? LEVEL[h.level] : "";
+  nodes.push(el("div", { className: "card" }, [
+    el("div", { className: "headline " + hcls, textContent: connected ? h.headline : (v.state === "adapter_only" ? "Waiting for the car" : v.state === "no_adapter" ? "No adapter found" : "Starting") }),
+    el("p", { className: "muted", textContent: connected ? (h.problems[0] ? h.problems[0].note : "Everything I can read looks normal.") : (v.state === "adapter_only" ? "Turn the ignition on to read the car." : v.message) }),
+    connected && h.problems.length > 1 ? listOf(h.problems.slice(1).map((p) => `${p.name}: ${p.note}`)) : null,
+  ]));
+
+  nodes.push(el("div", { className: "grid" }, [
+    tile("Battery", live.battery_v == null ? "--" : live.battery_v.toFixed(1), "V"),
+    tile("Coolant", temp(live.coolant_c, v), imperial(v) ? "°F" : "°C"),
+    tile("Speed", speed(live.speed_kmh, v), imperial(v) ? "mph" : "km/h"),
+    tile("Engine speed", live.rpm == null ? "--" : Math.round(live.rpm), "rpm"),
+    tile("Fuel mixture", live.ltft_pct == null ? "--" : (live.ltft_pct > 0 ? "+" : "") + Math.round(live.ltft_pct), "%"),
+    tile("Engine load", live.load_pct == null ? "--" : Math.round(live.load_pct), "%"),
+  ]));
+
+  const codes = el("div", { className: "card" }, [el("h2", { textContent: "Trouble codes" })]);
+  if (!v.codes.length) codes.append(el("p", { className: "muted", textContent: connected ? "No stored trouble codes." : "Not connected." }));
+  for (const c of v.codes) {
+    const d = el("details", { open: v.codes.length === 1 }, [
+      el("summary", {}, [`${c.code}: ${c.title}`, el("span", { className: "sev " + SEV[c.severity], textContent: (c.pending ? "pending · " : "") + c.severity })]),
+      el("p", { textContent: c.plain_english }),
+      el("p", {}, [el("strong", { textContent: "Safe to drive? " }), c.safe_to_drive]),
+      c.common_causes.length ? el("p", {}, [el("strong", { textContent: "Common causes" }), listOf(c.common_causes)]) : null,
+      c.next_checks.length ? el("p", {}, [el("strong", { textContent: "Check next" }), listOf(c.next_checks)]) : null,
+      c.cost_range ? el("p", { textContent: "Typical repair cost: " + c.cost_range }) : null,
+      c.misdiagnosis_notes ? el("p", { className: "muted", textContent: c.misdiagnosis_notes }) : null,
+    ]);
+    codes.append(d);
+  }
+  nodes.push(codes);
+
+  const oilCard = el("div", { className: "card" }, [el("h2", { textContent: "Oil change" })]);
+  const du = imperial(v) ? "mi" : "km";
+  if (!oil.tracking) {
+    oilCard.append(el("p", { textContent: "Not set up yet. Press the button when you change the oil and the unit starts counting." }));
+  } else {
+    const word = { ok: "OK", soon: "Due soon", due: "Due now" }[oil.level];
+    const cls = { ok: "ok", soon: "warn", due: "bad" }[oil.level];
+    oilCard.append(
+      el("div", { className: "headline " + cls }, [dist(Math.abs(oil.remaining_km), v) + " " + du + (oil.remaining_km >= 0 ? " left" : " overdue")]),
+      el("div", { className: "muted", textContent: word }),
+      el("div", { className: "bar " + cls }, el("div", { style: `width:${Math.round(oil.fraction_used * 100)}%` })),
+      el("div", { className: "muted", textContent: `${dist(oil.distance_km, v)} ${du} driven since the last change` + (oil.days_left != null ? ` · ${oil.days_left >= 0 ? oil.days_left + " days left" : -oil.days_left + " days overdue"}` : "") }),
+      !oil.date_trusted ? el("div", { className: "muted", textContent: "Day counting needs a clock. This page just sent the unit your phone's time for this trip." }) : null);
+  }
+  const dInput = el("input", { type: "number", min: 1, value: Math.round(imperial(v) ? oil.interval_km / KM : oil.interval_km), step: 100 });
+  const tInput = el("input", { type: "number", min: 7, max: 730, value: oil.interval_days });
+  const uSel = el("select", {}, [el("option", { value: "imperial", textContent: "Miles, °F" }), el("option", { value: "metric", textContent: "Kilometres, °C" })]);
+  uSel.value = v.units;
+  const msg = el("div", { className: "muted" });
+  const save = async () => {
+    try { await api("/api/oil/settings", { units: uSel.value, interval_distance: Number(dInput.value), interval_days: Number(tInput.value) }); msg.textContent = "Saved."; editing = false; refresh(); }
+    catch (e) { msg.textContent = e.message; }
+  };
+  for (const f of [dInput, tInput, uSel]) { f.addEventListener("focus", () => editing = true); }
+  oilCard.append(el("div", { className: "row" }, [
+    el("label", {}, [`Change every (${du})`, dInput]), el("label", {}, ["Or every (days)", tInput]), el("label", {}, ["Units", uSel])]),
+    el("div", { className: "row" }, [
+      el("button", { textContent: "Save settings", onclick: save }),
+      el("button", { className: "primary", textContent: "I just changed the oil", onclick: async () => {
+        if (confirm("Reset the oil reminder? Only do this after the oil has been changed.")) { await api("/api/oil/reset", {}); editing = false; refresh(); }
+      } })]), msg);
+  nodes.push(oilCard);
+  $("app").replaceChildren(...nodes);
+}
+
+async function refresh() {
+  if (editing) return;
+  try { render(await api("/api/dash")); }
+  catch (e) { $("app").replaceChildren(el("div", { className: "card muted", textContent: e.message })); }
+}
+// Tell the unit the time, so oil reminders can count days without a clock of its own.
+api("/api/time", { iso: new Date().toISOString() }).catch(() => {});
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

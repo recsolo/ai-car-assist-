@@ -3,6 +3,7 @@
 Start it with:  python app.py
 Then open:      http://127.0.0.1:8000
 """
+import datetime as dt
 import ipaddress
 import os
 import threading
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 import db
 import llm
 import parsing
+import runtime
 import voice_handler
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -104,6 +106,16 @@ class FollowupRequest(BaseModel):
     related: list[str] = Field(default_factory=list, max_length=5)
     question: str = Field(min_length=1, max_length=500)
     history: list[Turn] = Field(default_factory=list, max_length=12)
+
+
+class OilSettings(BaseModel):
+    units: Optional[Literal["imperial", "metric"]] = None
+    interval_distance: Optional[float] = Field(None, gt=0, le=100_000)
+    interval_days: Optional[int] = Field(None, ge=1, le=3650)
+
+
+class PhoneTime(BaseModel):
+    iso: str = Field(max_length=40)
 
 
 class SpeakRequest(BaseModel):
@@ -255,6 +267,53 @@ def speak(req: SpeakRequest):
         voice_handler.speak(req.text)
     except voice_handler.VoiceError as exc:
         raise HTTPException(503, str(exc)) from exc
+    return {"ok": True}
+
+
+# --- Car dash unit (only active when dash.py is running) -------------------------
+
+def _dash():
+    if runtime.dashboard is None:
+        raise HTTPException(503, "No dash unit is running. Start it with: python dash.py")
+    return runtime.dashboard
+
+
+@app.get("/dash")
+def dash_page():
+    return FileResponse(BASE_DIR / "static" / "dash.html")
+
+
+@app.get("/api/dash")
+def dash_view():
+    return _dash().view()
+
+
+@app.post("/api/oil/reset")
+def oil_reset():
+    dash = _dash()
+    dash.reset_oil()
+    return dash.view()["oil"]
+
+
+@app.post("/api/oil/settings")
+def oil_settings(req: OilSettings):
+    dash = _dash()
+    try:
+        dash.configure(**req.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return dash.view()["oil"]
+
+
+@app.post("/api/time")
+def sync_time(req: PhoneTime):
+    """The phone page sends its clock so the unit can count days without a clock of its own."""
+    dash = _dash()
+    try:
+        when = dt.datetime.fromisoformat(req.iso.replace("Z", "+00:00"))
+        dash.sync_phone_time(when)
+    except ValueError as exc:
+        raise HTTPException(422, "That time does not look right") from exc
     return {"ok": True}
 
 
